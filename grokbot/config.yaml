@@ -5,7 +5,7 @@ description: >-
   Streams the official Grok Bot Linux desktop app in the browser, from the
   Home Assistant sidebar, so "Route traffic through this computer" can stay
   on without a PC left running.
-url: https://origin.cursor.com/git/jerrit-pruyn/ha-addon-grokbot-desktop.git
+url: https://github.com/jerrit/ha-addon-grokbot-desktop
 arch:
   - aarch64
   - amd64

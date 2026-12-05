@@ -13,12 +13,10 @@ In Home Assistant:
 3. Paste this URL and add it:
 
 ```text
-https://origin.cursor.com/git/jerrit-pruyn/ha-addon-grokbot-desktop.git
+https://github.com/jerrit/ha-addon-grokbot-desktop
 ```
 
 4. Refresh the store, open **Grok Bot**, and install it.
-
-This git repository is private. Home Assistant clones a repository with no login, so the store can read that URL only when the repository is reachable without your personal credentials. Share it from the repository settings, or push the same files to a git host your Home Assistant machine can clone. Until then, the store reports that it cannot clone the repository.
 
 The first install builds the image on the Home Assistant host. That needs several GB of disk, and the host must reach `ghcr.io`, Debian, and `downloads.cursor.com`. amd64 and aarch64 are both supported; the vendor publishes a `grok-bot` package for each.
 

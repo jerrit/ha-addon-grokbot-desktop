@@ -121,7 +121,11 @@ prune_old() {
 
 install_latest() {
   local latest="$1" tmp deb got
-  tmp="$(mktemp -d)"
+  # Stage under $ROOT, not /tmp. The add-on's /tmp is a noexec tmpfs, so the
+  # -x check below fails there, and $ROOT keeps the final mv a cheap rename.
+  rm -rf "${ROOT:?}"/.tmp.*
+  tmp="$(mktemp -d "$ROOT/.tmp.XXXXXX")"
+  trap 'rm -rf "$tmp"' EXIT
   (
     cd "$tmp"
     apt-get download "grok-bot=${latest}"
@@ -143,6 +147,7 @@ install_latest() {
   give_to_user
   prune_old "$latest"
   rm -rf "$tmp"
+  trap - EXIT
   log "installed $latest"
 }
 

@@ -1,0 +1,3 @@
+export HOME=/config
+export BROWSER=/usr/local/bin/default-browser
+exec /usr/local/bin/grokbot-watchdog

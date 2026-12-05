@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Prepare persistent home and add-on options, then start s6."""
+
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+HOME = Path("/config")
+SETTINGS = Path("/etc/grokbot/settings.env")
+RESOLUTION = re.compile(r"^([0-9]{3,5})x([0-9]{3,5})$")
+PUID = 1000
+PGID = 1000
+
+
+def load_options() -> dict:
+    # Home Assistant mounts add-on data at /config for this add-on, so
+    # options.json sits beside the desktop home. /data is the default path
+    # if a supervisor build still uses it.
+    for options in (HOME / "options.json", Path("/data/options.json")):
+        if not options.is_file():
+            continue
+        try:
+            data = json.loads(options.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            print(f"grokbot-entrypoint: ignoring unreadable {options} ({exc})", file=sys.stderr)
+            return {}
+        return data if isinstance(data, dict) else {}
+    return {}
+
+
+def clean_text(value: object, fallback: str) -> str:
+    if not isinstance(value, str):
+        return fallback
+    text = value.strip()
+    if not text or any(ch in text for ch in "\n\r\x00"):
+        return fallback
+    return text
+
+
+def main() -> None:
+    # The Selkies image declares /config as a volume. Home Assistant bind-mounts
+    # add-on data there, so the desktop home and the login survive rebuilds.
+    HOME.mkdir(parents=True, exist_ok=True)
+    stat = HOME.stat()
+    if stat.st_uid != PUID or stat.st_gid != PGID:
+        subprocess.check_call(["chown", "-R", f"{PUID}:{PGID}", str(HOME)])
+        options = HOME / "options.json"
+        if options.is_file():
+            os.chown(options, 0, 0)
+            os.chmod(options, 0o600)
+
+    opts = load_options()
+    auto = opts.get("auto_update", True)
+    auto_text = "true" if auto is True or auto == "true" else "false"
+    timezone = clean_text(opts.get("timezone"), "Etc/UTC")
+    resolution = clean_text(opts.get("resolution"), "1280x720")
+    match = RESOLUTION.fullmatch(resolution)
+    if not match:
+        print(f"grokbot-entrypoint: bad resolution {resolution!r}, using 1280x720", file=sys.stderr)
+        width, height = "1280", "720"
+    else:
+        width, height = match.group(1), match.group(2)
+    password = opts.get("desktop_password", "")
+    if not isinstance(password, str) or any(ch in password for ch in "\n\r\x00"):
+        print("grokbot-entrypoint: ignoring desktop password with a newline", file=sys.stderr)
+        password = ""
+
+    lines = [
+        f"GROKBOT_AUTO_UPDATE={auto_text}",
+        "GROKBOT_DESKTOP_USER=desktop",
+        f"GROKBOT_DESKTOP_PASSWORD={shlex.quote(password)}",
+        f"TZ={shlex.quote(timezone)}",
+        f"SELKIES_MANUAL_WIDTH={width}",
+        f"SELKIES_MANUAL_HEIGHT={height}",
+        "SELKIES_MANUAL_RESOLUTION=true",
+        "SELKIES_FORCE_ALIGNED_RESOLUTION=true",
+    ]
+    SETTINGS.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    os.chmod(SETTINGS, 0o600)
+
+    os.environ["TZ"] = timezone
+    os.environ["SELKIES_MANUAL_WIDTH"] = width
+    os.environ["SELKIES_MANUAL_HEIGHT"] = height
+    os.environ["SELKIES_MANUAL_RESOLUTION"] = "true"
+    os.environ["SELKIES_FORCE_ALIGNED_RESOLUTION"] = "true"
+    os.environ["GROKBOT_AUTO_UPDATE"] = auto_text
+    if password:
+        os.environ["PASSWORD"] = password
+        os.environ["CUSTOM_USER"] = "desktop"
+    else:
+        os.environ.pop("PASSWORD", None)
+
+    os.execv("/init", ["/init", *sys.argv[1:]])
+
+
+if __name__ == "__main__":
+    main()

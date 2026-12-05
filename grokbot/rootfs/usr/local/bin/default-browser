@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Chromium inside the desktop, so Grok Bot sign-in and the grokbot:// return
+# stay in this container.
+set -euo pipefail
+exec /usr/bin/chromium \
+  --no-sandbox \
+  --disable-dev-shm-usage \
+  --password-store=basic \
+  "$@"

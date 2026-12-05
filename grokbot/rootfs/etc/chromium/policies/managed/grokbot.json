@@ -1,0 +1,22 @@
+{
+  "AutoLaunchProtocolsFromOrigins": [
+    {
+      "allowed_origins": [
+        "https://cursor.com",
+        "https://*.cursor.com",
+        "https://cursor.sh",
+        "https://*.cursor.sh"
+      ],
+      "protocol": "grokbot"
+    },
+    {
+      "allowed_origins": [
+        "https://cursor.com",
+        "https://*.cursor.com",
+        "https://cursor.sh",
+        "https://*.cursor.sh"
+      ],
+      "protocol": "sand"
+    }
+  ]
+}

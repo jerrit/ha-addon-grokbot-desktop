@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Point the session at the watchdog, Chromium, and the Grok Bot URL handler.
+set -euo pipefail
+
+HOME_DIR=/config
+OWNER="${GROKBOT_OWNER:-1000:1000}"
+
+mkdir -p \
+  "$HOME_DIR/.config/openbox" \
+  "$HOME_DIR/.local/share/applications" \
+  "$HOME_DIR/.cache/grokbot"
+
+cat >"$HOME_DIR/.config/openbox/autostart" <<'EOF'
+export HOME=/config
+export BROWSER=/usr/local/bin/default-browser
+exec /usr/local/bin/grokbot-watchdog
+EOF
+chown root:abc "$HOME_DIR/.config/openbox/autostart"
+chmod 755 "$HOME_DIR/.config/openbox/autostart"
+
+cat >"$HOME_DIR/.local/share/applications/chromium.desktop" <<'EOF'
+[Desktop Entry]
+Version=1.0
+Name=Chromium
+GenericName=Web Browser
+Comment=Browser inside this desktop, used for Grok Bot sign-in
+Exec=/usr/local/bin/default-browser %U
+Terminal=false
+Type=Application
+Icon=chromium
+Categories=Network;WebBrowser;
+MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+StartupNotify=true
+EOF
+
+cat >"$HOME_DIR/.local/share/applications/update-grokbot.desktop" <<'EOF'
+[Desktop Entry]
+Version=1.0
+Name=Update Grok Bot
+Comment=Download the newest signed Grok Bot package and restart it
+Exec=xfce4-terminal --command=/usr/local/bin/update-grokbot --hold
+Terminal=false
+Type=Application
+Icon=system-software-update
+Categories=Settings;
+EOF
+
+cat >"$HOME_DIR/.config/mimeapps.list" <<'EOF'
+[Default Applications]
+text/html=chromium.desktop
+application/xhtml+xml=chromium.desktop
+x-scheme-handler/http=chromium.desktop
+x-scheme-handler/https=chromium.desktop
+x-scheme-handler/grokbot=grok-bot.desktop
+x-scheme-handler/sand=grok-bot.desktop
+
+[Added Associations]
+x-scheme-handler/grokbot=grok-bot.desktop;
+x-scheme-handler/sand=grok-bot.desktop;
+x-scheme-handler/https=chromium.desktop;
+x-scheme-handler/http=chromium.desktop;
+EOF
+
+chown -R "$OWNER" \
+  "$HOME_DIR/.local" \
+  "$HOME_DIR/.config/mimeapps.list" \
+  "$HOME_DIR/.cache/grokbot" || true
+# The autostart file stays root-owned so the session cannot turn the watchdog off.
+chown root:abc "$HOME_DIR/.config/openbox/autostart"
+
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database "$HOME_DIR/.local/share/applications" >/dev/null 2>&1 || true
+fi

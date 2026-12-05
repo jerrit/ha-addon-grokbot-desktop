@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<openbox_menu xmlns="http://openbox.org/3.4/menu">
+  <menu id="root-menu" label="Grok Bot">
+    <item label="Grok Bot">
+      <action name="Execute">
+        <command>/usr/local/bin/grok-bot-run</command>
+      </action>
+    </item>
+    <item label="Update Grok Bot">
+      <action name="Execute">
+        <command>xfce4-terminal --command=/usr/local/bin/update-grokbot --hold</command>
+      </action>
+    </item>
+    <item label="Chromium">
+      <action name="Execute">
+        <command>/usr/local/bin/default-browser</command>
+      </action>
+    </item>
+    <item label="Terminal">
+      <action name="Execute">
+        <command>xfce4-terminal</command>
+      </action>
+    </item>
+  </menu>
+</openbox_menu>

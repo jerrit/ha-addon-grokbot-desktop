@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Start the unpacked Grok Bot with the flags a container session needs.
+set -euo pipefail
+
+HOME="${HOME:-/config}"
+export HOME
+APP="$HOME/.local/opt/grok-bot/current/grok-bot"
+DATA="$HOME/.config/Grok Bot"
+
+if [[ "${1:-}" == "--installed" ]]; then
+  [[ -x "$APP" ]]
+  exit
+fi
+
+if [[ ! -x "$APP" ]]; then
+  echo "Grok Bot is not installed yet. The add-on installs it from the signed apt repository." >&2
+  exit 1
+fi
+
+# A singleton lock left by a dead process, often from another container
+# hostname, makes Electron quit immediately. Remove it only when no Grok Bot
+# is running.
+if ! pgrep -x grok-bot >/dev/null 2>&1; then
+  rm -f "$DATA/SingletonLock" "$DATA/SingletonSocket" "$DATA/SingletonCookie"
+fi
+
+# The container is the sandbox. Chromium's own sandbox wants user namespaces
+# and a SUID helper, and that helper cannot exec from a path that contains a
+# space. /dev/shm on a Home Assistant add-on is small, so Electron uses /tmp.
+exec "$APP" \
+  --no-sandbox \
+  --disable-setuid-sandbox \
+  --disable-dev-shm-usage \
+  --password-store=basic \
+  --ozone-platform=x11 \
+  "$@"

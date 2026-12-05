@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# Install the official Grok Bot package into the persistent home directory.
+#
+# apt downloads it from https://downloads.cursor.com/aptrepo. The repository
+# Release file is signed, and apt checks that signature and the package
+# hashes before the download is kept. The package is unpacked under
+# ~/.local/opt/grok-bot instead of being dpkg-installed into the image, so
+# the app survives an image update and is not baked into the image.
+set -euo pipefail
+
+KEY_ASC=/usr/share/keyrings/anysphere.asc
+KEY_GPG=/usr/share/keyrings/anysphere.gpg
+EXPECTED_FPR=380FF4BCDC34A4BD92A3565342A1772E62E492D6
+REPO=https://downloads.cursor.com/aptrepo
+HOME_DIR="${GROKBOT_HOME:-/config}"
+ROOT="$HOME_DIR/.local/opt/grok-bot"
+STATE="${GROKBOT_APT_STATE:-/var/cache/grokbot-apt}"
+APPS="$HOME_DIR/.local/share/applications"
+LAUNCHER=/usr/local/bin/grok-bot-run
+OWNER="${GROKBOT_OWNER:-1000:1000}"
+FORCE=0
+
+log() { printf '%s\n' "install-grokbot: $*"; }
+die() { printf '%s\n' "install-grokbot: $*" >&2; exit 1; }
+
+usage() {
+  cat <<'EOF'
+usage: install-grokbot [--check | --force | --remove]
+
+  (no flag)  install Grok Bot, and update it when GROKBOT_AUTO_UPDATE=true
+  --force    install the repository version even when auto-update is off
+  --check    print the installed and repository versions
+  --remove   remove the app files; login data under ~/.config is kept
+EOF
+}
+
+verify_key() {
+  [[ -r "$KEY_ASC" && -r "$KEY_GPG" ]] || die "signing key is not in the image"
+  local fpr
+  export GNUPGHOME="${GNUPGHOME:-/tmp/gnupg-grokbot}"
+  mkdir -p "$GNUPGHOME"
+  chmod 700 "$GNUPGHOME"
+  fpr="$(gpg --show-keys --with-colons "$KEY_ASC" | awk -F: '/^fpr:/ { print $10; exit }')"
+  [[ "$fpr" == "$EXPECTED_FPR" ]] || die "signing key fingerprint is ${fpr:-missing}, expected $EXPECTED_FPR"
+}
+
+prepare_apt() {
+  verify_key
+  mkdir -p "$STATE/lists/partial" "$STATE/archives/partial" "$STATE/empty"
+  local arch
+  arch="$(dpkg --print-architecture)"
+  case "$arch" in
+    amd64 | arm64) ;;
+    *) die "this image architecture is $arch; the vendor repository publishes amd64 and arm64" ;;
+  esac
+  cat >"$STATE/grok-bot.sources" <<EOF
+Types: deb
+URIs: $REPO
+Suites: grok-bot
+Components: main
+Signed-By: $KEY_GPG
+Architectures: $arch
+EOF
+  cat >"$STATE/apt.conf" <<EOF
+Dir::Etc::SourceList "$STATE/grok-bot.sources";
+Dir::Etc::SourceParts "$STATE/empty";
+Dir::Etc::Parts "$STATE/empty";
+Dir::State "$STATE";
+Dir::State::Lists "$STATE/lists";
+Dir::Cache "$STATE";
+Dir::Cache::Archives "$STATE/archives";
+Dir::State::status "/dev/null";
+APT::Get::List-Cleanup "0";
+APT::Sandbox::User "root";
+Debug::NoLocking "1";
+EOF
+  export APT_CONFIG="$STATE/apt.conf"
+}
+
+candidate_version() {
+  # apt-get update writes progress to stdout. Keep that off the version string.
+  apt-get update >&2
+  apt-cache policy grok-bot | awk '/Candidate:/ { print $2; exit }'
+}
+
+installed_version() {
+  if [[ -L "$ROOT/current" && -x "$ROOT/current/grok-bot" ]]; then
+    basename "$(readlink "$ROOT/current")"
+  fi
+}
+
+give_to_user() {
+  mkdir -p "$ROOT" "$APPS" "$HOME_DIR/.config" "$HOME_DIR/.cache/grokbot"
+  chown -R "$OWNER" "$ROOT" "$APPS" "$HOME_DIR/.config" "$HOME_DIR/.cache" || true
+}
+
+register_desktop() {
+  local unpacked="$1"
+  local src="$unpacked/usr/share/applications/grok-bot.desktop"
+  [[ -f "$src" ]] || die "the package has no grok-bot.desktop"
+  mkdir -p "$APPS"
+  # The extracted tree is the live install. Point the menu at the launcher,
+  # which adds the container flags, and at the icon shipped in the package.
+  sed -e "s|^Exec=.*|Exec=${LAUNCHER} %U|" \
+    -e "s|^Icon=.*|Icon=${ROOT}/current/resources/icon.png|" \
+    "$src" >"$APPS/grok-bot.desktop"
+  chown "$OWNER" "$APPS/grok-bot.desktop" || true
+}
+
+prune_old() {
+  local current="$1" name keep=0
+  while IFS= read -r name; do
+    [[ "$name" == "$current" ]] && continue
+    if [[ "$keep" -eq 0 ]]; then
+      keep=1
+      continue
+    fi
+    rm -rf "${ROOT:?}/$name"
+  done < <(find "$ROOT" -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%f\n' | sort -Vr)
+}
+
+install_latest() {
+  local latest="$1" tmp deb got
+  tmp="$(mktemp -d)"
+  (
+    cd "$tmp"
+    apt-get download "grok-bot=${latest}"
+  )
+  deb="$(find "$tmp" -maxdepth 1 -name 'grok-bot_*.deb' -print -quit)"
+  [[ -n "$deb" ]] || die "apt did not download a package"
+  [[ "$(dpkg-deb -f "$deb" Package)" == "grok-bot" ]] || die "downloaded package is not grok-bot"
+  got="$(dpkg-deb -f "$deb" Version)"
+  [[ "$got" == "$latest" ]] || die "downloaded version is $got, expected $latest"
+
+  dpkg-deb -x "$deb" "$tmp/root"
+  [[ -x "$tmp/root/opt/Grok Bot/grok-bot" ]] || die "package layout has no /opt/Grok Bot/grok-bot"
+  rm -rf "${ROOT:?}/$latest"
+  mv "$tmp/root/opt/Grok Bot" "$ROOT/$latest"
+  # One rename of the symlink so a running process never sees a half-written tree.
+  ln -sfn "$latest" "$ROOT/.current.new"
+  mv -Tf "$ROOT/.current.new" "$ROOT/current"
+  register_desktop "$tmp/root"
+  give_to_user
+  prune_old "$latest"
+  rm -rf "$tmp"
+  log "installed $latest"
+}
+
+remove_app() {
+  rm -rf "${ROOT:?}" "$APPS/grok-bot.desktop"
+  log "removed the app. Login data in ${HOME_DIR}/.config/Grok Bot was kept."
+}
+
+case "${1:-}" in
+  "") ;;
+  --force) FORCE=1 ;;
+  --check | --remove | -h | --help) ;;
+  *) die "unknown option '$1' (try --help)" ;;
+esac
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+  usage
+  exit 0
+fi
+
+mkdir -p "$ROOT"
+exec 9>"$ROOT/.lock"
+flock 9
+
+case "${1:-}" in
+  --remove)
+    remove_app
+    ;;
+  --check)
+    prepare_apt
+    latest="$(candidate_version)"
+    [[ -n "$latest" ]] || die "the repository did not offer grok-bot"
+    current="$(installed_version || true)"
+    if [[ -z "$current" ]]; then
+      log "not installed (latest $latest)"
+      exit 11
+    fi
+    if [[ "$current" != "$latest" ]]; then
+      log "update available: $current -> $latest"
+      exit 10
+    fi
+    log "up to date: $current"
+    ;;
+  *)
+    current="$(installed_version || true)"
+    if [[ "$FORCE" -eq 0 && "${GROKBOT_AUTO_UPDATE:-true}" != "true" && -n "$current" ]]; then
+      log "auto-update is off; keeping $current"
+      exit 0
+    fi
+    prepare_apt
+    latest="$(candidate_version)"
+    [[ "$latest" =~ ^[0-9][0-9A-Za-z.+~:-]*$ ]] || die "unexpected version '${latest:-}'"
+    if [[ "$FORCE" -eq 0 && "$current" == "$latest" ]]; then
+      log "up to date: $current"
+      exit 0
+    fi
+    log "installing $latest${current:+ (installed $current)}"
+    install_latest "$latest"
+    ;;
+esac

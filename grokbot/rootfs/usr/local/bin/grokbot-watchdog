@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Keep Grok Bot running inside the desktop session. The window manager starts
+# this script, so DISPLAY, XAUTHORITY, and the session bus are already set.
+set -u
+
+export HOME="${HOME:-/config}"
+export BROWSER="${BROWSER:-/usr/local/bin/default-browser}"
+APP="$HOME/.local/opt/grok-bot/current/grok-bot"
+LOG="$HOME/.cache/grokbot/watchdog.log"
+mkdir -p "$HOME/.cache/grokbot"
+
+log() {
+  printf '%s %s\n' "$(date -Is)" "$*" | tee -a "$LOG"
+}
+
+log "watchdog started"
+while [[ ! -x "$APP" ]]; do
+  log "waiting for the installer"
+  sleep 5
+done
+
+while true; do
+  log "launching Grok Bot"
+  if ! /usr/local/bin/grok-bot-run; then
+    log "Grok Bot exited $?"
+  else
+    log "Grok Bot exited"
+  fi
+  sleep 3
+done

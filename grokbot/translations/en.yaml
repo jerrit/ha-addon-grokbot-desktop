@@ -1,0 +1,20 @@
+configuration:
+  auto_update:
+    name: Update Grok Bot when the add-on starts
+    description: >-
+      Download a newer signed package from the vendor apt repository on each
+      start. The first start still installs Grok Bot when this is off.
+  timezone:
+    name: Timezone
+    description: IANA timezone for the desktop clock, for example America/Los_Angeles.
+  desktop_password:
+    name: Direct desktop password
+    description: >-
+      Username is desktop. Protects the optional direct HTTPS port only.
+      Ingress uses your Home Assistant login. Leave empty while that port is
+      disabled.
+  resolution:
+    name: Desktop resolution
+    description: Width x height of the streamed desktop, for example 1280x720.
+network:
+  3001/tcp: Direct HTTPS desktop (optional)

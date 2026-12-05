@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Ask the root installer to update Grok Bot, then wait until it finishes.
+# Run from the desktop menu. It does not need sudo.
+set -u
+
+export HOME="${HOME:-/config}"
+flag="$HOME/.cache/grokbot/update-requested"
+done_file=/run/grokbot/update-finished
+mkdir -p "$HOME/.cache/grokbot"
+rm -f "$done_file"
+touch "$flag"
+echo "Update requested. The signed apt repository is checked in the background."
+echo "Grok Bot restarts when a new package is installed."
+
+for _ in $(seq 1 180); do
+  if [[ -f "$done_file" ]]; then
+    echo
+    cat "$done_file"
+    exit 0
+  fi
+  sleep 1
+done
+
+echo "The installer is still running. The add-on log shows the result."
+exit 0

@@ -1,0 +1,9 @@
+build_from:
+  aarch64: ghcr.io/linuxserver/baseimage-selkies:debiantrixie
+  amd64: ghcr.io/linuxserver/baseimage-selkies:debiantrixie
+labels:
+  org.opencontainers.image.title: Grok Bot
+  org.opencontainers.image.description: Official Grok Bot desktop streamed into Home Assistant
+  org.opencontainers.image.licenses: MIT
+args:
+  BUILD_DESCRIPTION: Official Grok Bot desktop streamed into Home Assistant

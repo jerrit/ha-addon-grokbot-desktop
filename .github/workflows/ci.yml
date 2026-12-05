@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Add-on config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint add-on configuration
+        uses: frenck/action-addon-linter@v2.21.2
+        with:
+          path: ./grokbot
+
+  scripts:
+    name: Shell and prefix checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ShellCheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+      - name: ShellCheck
+        run: |
+          find grokbot/rootfs tests/smoke.sh -type f -print0 \
+            | xargs -0 grep -lZ -E '^#!/usr/bin/(env bash|with-contenv bash)|^#!/bin/bash' \
+            | xargs -0 shellcheck -x
+      - name: Ingress prefix checks
+        run: python3 tests/test_ingress_prefix.py
+
+  build:
+    name: Image ${{ matrix.arch }}
+    runs-on: ubuntu-latest
+    needs: [lint, scripts]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+          - arch: aarch64
+            platform: linux/arm64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Read add-on version
+        id: version
+        run: |
+          version=$(awk '/^version:/{gsub(/"/,"",$2); print $2; exit}' grokbot/config.yaml)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build amd64 and load it for the smoke test
+        if: matrix.arch == 'amd64'
+        uses: docker/build-push-action@v6
+        with:
+          context: grokbot
+          file: grokbot/Dockerfile
+          platforms: linux/amd64
+          provenance: false
+          sbom: false
+          load: true
+          push: false
+          build-args: |
+            BUILD_ARCH=amd64
+            BUILD_VERSION=${{ steps.version.outputs.version }}
+          tags: grokbot-addon:test
+
+      - name: Smoke test the desktop and the Grok Bot install
+        if: matrix.arch == 'amd64'
+        run: bash tests/smoke.sh
+
+      - name: Build aarch64
+        if: matrix.arch == 'aarch64'
+        uses: docker/build-push-action@v6
+        with:
+          context: grokbot
+          file: grokbot/Dockerfile
+          platforms: linux/arm64
+          provenance: false
+          sbom: false
+          push: false
+          outputs: type=cacheonly
+          build-args: |
+            BUILD_ARCH=aarch64
+            BUILD_VERSION=${{ steps.version.outputs.version }}
+          tags: grokbot-addon:aarch64

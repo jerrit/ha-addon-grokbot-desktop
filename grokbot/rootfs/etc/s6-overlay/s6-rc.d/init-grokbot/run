@@ -1,0 +1,25 @@
+#!/usr/bin/with-contenv bash
+# shellcheck shell=bash
+# Install Grok Bot and write the session files before the desktop starts.
+set -euo pipefail
+
+# shellcheck disable=SC1091
+set -a
+# shellcheck disable=SC1091
+. /etc/grokbot/settings.env
+set +a
+
+mkdir -p /run/grokbot
+chmod 755 /run/grokbot
+if [[ -n "${GROKBOT_DESKTOP_PASSWORD}" ]]; then
+  token="$(printf '%s:%s' "$GROKBOT_DESKTOP_USER" "$GROKBOT_DESKTOP_PASSWORD" | base64 -w0)"
+  printf 'proxy_set_header Authorization "Basic %s";\n' "$token" >/run/grokbot/ingress-auth.conf
+else
+  printf '# No direct-port password; ingress does not add one.\n' >/run/grokbot/ingress-auth.conf
+fi
+chmod 644 /run/grokbot/ingress-auth.conf
+
+if ! /usr/local/bin/install-grokbot; then
+  echo "grokbot: install failed. The desktop will still start and the installer will retry." >&2
+fi
+/usr/local/bin/grokbot-configure-desktop
